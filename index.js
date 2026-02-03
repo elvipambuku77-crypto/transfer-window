@@ -40,13 +40,15 @@ const STATUSES = [
 
 let currentIndex = 0;
 let statusMessageId = null;
+let channelRef = null;
+let nextSwitch = Date.now() + 24 * 60 * 60 * 1000;
 
 // ===== REGISTER COMMAND =====
 const commands = [
   new SlashCommandBuilder()
     .setName("setup")
-    .setDescription("Set up the transfer window status message")
-].map(cmd => cmd.toJSON());
+    .setDescription("Set up the automated transfer window status")
+].map(c => c.toJSON());
 
 const rest = new REST({ version: "10" }).setToken(TOKEN);
 (async () => {
@@ -54,54 +56,67 @@ const rest = new REST({ version: "10" }).setToken(TOKEN);
     Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID),
     { body: commands }
   );
-  console.log("✅ Slash command registered");
 })();
+
+// ===== TIME FORMAT =====
+function formatTime(ms) {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  const h = String(Math.floor(totalSeconds / 3600)).padStart(2, "0");
+  const m = String(Math.floor((totalSeconds % 3600) / 60)).padStart(2, "0");
+  const s = String(totalSeconds % 60).padStart(2, "0");
+  return `${h}:${m}:${s}`;
+}
 
 // ===== BUILD EMBED =====
 function buildEmbed() {
   const status = STATUSES[currentIndex];
+  const remaining = formatTime(nextSwitch - Date.now());
 
   return new EmbedBuilder()
     .setTitle(`${status.emoji} ${status.name}`)
     .setDescription(status.description)
     .setColor(status.color)
     .addFields(
-      { name: "Status", value: `${status.emoji} **${status.name}**`, inline: true },
-      { name: "Auto Update", value: "Every 24 hours", inline: true }
+      { name: "Current Status", value: `${status.emoji} **${status.name}**`, inline: true },
+      { name: "Next Change In", value: `⏳ **${remaining}**`, inline: true }
     )
-    .setFooter({ text: "Football Transfer Status • Automated" })
+    .setFooter({ text: "Football Transfer Status • Auto Updating" })
     .setTimestamp();
 }
 
-// ===== STATUS LOOP =====
-async function startLoop(channel) {
-  setInterval(async () => {
-    try {
-      currentIndex = (currentIndex + 1) % STATUSES.length;
-      const embed = buildEmbed();
-      const msg = await channel.messages.fetch(statusMessageId);
-      await msg.edit({ embeds: [embed] });
-    } catch (err) {
-      console.error("Failed to update status:", err);
-    }
-  }, 24 * 60 * 60 * 1000); // 24 hours
+// ===== UPDATE MESSAGE =====
+async function updateMessage() {
+  if (!channelRef || !statusMessageId) return;
+  try {
+    const msg = await channelRef.messages.fetch(statusMessageId);
+    await msg.edit({ embeds: [buildEmbed()] });
+  } catch (e) {
+    console.error("Update failed:", e);
+  }
 }
+
+// ===== STATUS SWITCH LOOP (24H) =====
+setInterval(() => {
+  currentIndex = (currentIndex + 1) % STATUSES.length;
+  nextSwitch = Date.now() + 24 * 60 * 60 * 1000;
+}, 24 * 60 * 60 * 1000);
+
+// ===== TIMER UPDATE LOOP (1 MIN) =====
+setInterval(updateMessage, 60 * 1000);
 
 // ===== INTERACTIONS =====
 client.on("interactionCreate", async interaction => {
   if (!interaction.isChatInputCommand()) return;
 
   if (interaction.commandName === "setup") {
-    const channel = interaction.channel;
+    channelRef = interaction.channel;
+    nextSwitch = Date.now() + 24 * 60 * 60 * 1000;
 
-    const embed = buildEmbed();
-    const message = await channel.send({ embeds: [embed] });
-    statusMessageId = message.id;
-
-    startLoop(channel);
+    const msg = await channelRef.send({ embeds: [buildEmbed()] });
+    statusMessageId = msg.id;
 
     await interaction.reply({
-      content: "✅ Transfer window status set up successfully!",
+      content: "✅ Transfer window status successfully set up!",
       ephemeral: true
     });
   }
