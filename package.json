@@ -1,0 +1,14 @@
+{
+  "name": "football-transfer-bot",
+  "version": "1.0.0",
+  "description": "A Discord bot to fetch football transfer status",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "discord.js": "^14.11.0",
+    "axios": "^1.4.0",
+    "dotenv": "^16.3.1"
+  }
+}
